@@ -560,10 +560,10 @@ $('copyAnalysis').onclick=async()=>{
 };
 $('closeMonthDialog').onclick=()=>$('monthDialog').close();
 function empty(t){let el=document.createElement('div');el.className='empty';el.textContent=t;return el}
-let bitstackId=null;
-function clearForm(){bitstackId=null;$('merchantField').hidden=true;editing=null;$('form').reset();$('ledgerCategory').selectedIndex=-1;$('date').value=Budget.localToday();$('formContext').classList.remove('bitstack-confirmation');$('formContext').textContent='Nouvelle dépense';$('submit').textContent='+ Ajouter la dépense';$('cancel').textContent='Annuler la modification';$('cancel').hidden=true;$('delete').hidden=true}
+let pendingPaymentId=null;
+function clearForm(){pendingPaymentId=null;$('merchantField').hidden=true;editing=null;$('form').reset();$('ledgerCategory').selectedIndex=-1;$('date').value=Budget.localToday();$('formContext').classList.remove('bitstack-confirmation');$('formContext').textContent='Nouvelle dépense';$('submit').textContent='+ Ajouter la dépense';$('cancel').textContent='Annuler la modification';$('cancel').hidden=true;$('delete').hidden=true}
 function edit(id){let e=data.expenses.find(x=>x.id===id);if(!e)return;clearForm();$('ledgerCategories').open=true;editing=id;selectedCategory=e.category;formExpanded=true;render();$('amount').value=(e.cents/100).toFixed(2).replace('.',',');$('date').value=e.date;$('expenseKind').value=e.kind||'variable';$('formContext').textContent='Modifier une dépense · '+e.category;$('submit').textContent='Enregistrer les modifications';$('cancel').hidden=false;$('delete').hidden=false;$('form').scrollIntoView({behavior:'smooth',block:'center'})}
-$('form').onsubmit=ev=>{ev.preventDefault();let raw=$('amount').value.trim().replace(/\s/g,'').replace(',','.');if(!/^\d+(\.\d{1,2})?$/.test(raw)){notify('Montant invalide.');return}let cents;try{cents=Budget.money(raw)}catch(error){notify(error.message);return}let date=$('date').value,category=selectedCategory??$('ledgerCategory').value;if(!Number.isSafeInteger(cents)||cents<=0||!Budget.validDate(date)||!data.categories.includes(category)){notify('Vérifie le montant, la date et la catégorie.');return}if(bitstackId&&data.expenses.some(e=>e.id===bitstackId)){notify('Ce paiement Bitstack est déjà enregistré.');return}let old=data.expenses.find(x=>x.id===editing);let e={...old,kind:$('expenseKind').value,id:old?.id||bitstackId||crypto.randomUUID(),created:old?.created??Date.now(),cents,date,category,description:bitstackId?$('merchant').value.trim():old?.description||''};if(old)Object.assign(old,e);else data.expenses.push(e);view=new Date(Number(date.slice(0,4)),Number(date.slice(5,7))-1,1);if(!save())return;if(mode==='cycle'){const found=Budget.cycles(data).find(p=>date>=p.start&&(!p.end||date<p.end));if(found)cycleId=found.id;else mode='month'}clearForm();formExpanded=false;selectedCategory=null;render();notify(old?'Dépense modifiée.':'Dépense ajoutée.')};
+$('form').onsubmit=ev=>{ev.preventDefault();let raw=$('amount').value.trim().replace(/\s/g,'').replace(',','.');if(!/^\d+(\.\d{1,2})?$/.test(raw)){notify('Montant invalide.');return}let cents;try{cents=Budget.money(raw)}catch(error){notify(error.message);return}let date=$('date').value,category=selectedCategory??$('ledgerCategory').value;if(!Number.isSafeInteger(cents)||cents<=0||!Budget.validDate(date)||!data.categories.includes(category)){notify('Vérifie le montant, la date et la catégorie.');return}if(pendingPaymentId&&data.expenses.some(e=>e.id===pendingPaymentId)){notify('Ce paiement est déjà enregistré.');return}let old=data.expenses.find(x=>x.id===editing);let e={...old,kind:$('expenseKind').value,id:old?.id||pendingPaymentId||crypto.randomUUID(),created:old?.created??Date.now(),cents,date,category,description:pendingPaymentId?$('merchant').value.trim():old?.description||''};if(old)Object.assign(old,e);else data.expenses.push(e);view=new Date(Number(date.slice(0,4)),Number(date.slice(5,7))-1,1);if(!save())return;if(mode==='cycle'){const found=Budget.cycles(data).find(p=>date>=p.start&&(!p.end||date<p.end));if(found)cycleId=found.id;else mode='month'}clearForm();formExpanded=false;selectedCategory=null;render();notify(old?'Dépense modifiée.':'Dépense ajoutée.')};
 $('cancel').onclick=()=>{clearForm();formExpanded=false;selectedCategory=null;render()};$('delete').onclick=()=>{if(editing&&confirm('Supprimer définitivement cette dépense ?')){data.expenses=data.expenses.filter(e=>e.id!==editing);if(!save())return;clearForm();formExpanded=false;selectedCategory=null;render();notify('Dépense supprimée.')}};
 $('prev').onclick=()=>navigatePeriod(-1);$('next').onclick=()=>navigatePeriod(1);
 $('manage').onclick=()=>{renderManager();$('manager').classList.toggle('open');$('manage').setAttribute('aria-expanded',String($('manager').classList.contains('open')))};
@@ -796,9 +796,12 @@ loadPortfolioForm();
 renderGoals();
 clearForm();render();renderStorageNotice();
 
-function prefillBitstack(){
-  if(!location.hash.startsWith('#bitstack?'))return;
-  const payment=new URLSearchParams(location.hash.slice('#bitstack?'.length));
+function prefillCardPayment(){
+  const route=/^#(bitstack|credit-agricole)\?/.exec(location.hash);
+  if(!route)return;
+  const source=route[1];
+  const bank=source==='bitstack'?'Bitstack':'Crédit Agricole';
+  const payment=new URLSearchParams(location.hash.slice(route[0].length));
   history.replaceState(null,'',location.pathname+location.search);
   const id=payment.get('id')||'';
   const cents=Number(payment.get('cents'));
@@ -807,18 +810,18 @@ function prefillBitstack(){
   if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)||
      !/^[1-9][0-9]*$/.test(payment.get('cents')||'')||!Number.isSafeInteger(cents)||
      !Budget.validDate(date)||date>Budget.localToday()||!merchant||merchant.length>80){
-    notify('Lien de paiement Bitstack invalide.');
+    notify('Lien de paiement '+bank+' invalide.');
     return;
   }
-  const expenseId='bitstack-'+id;
+  const expenseId=source+'-'+id;
   if(data.expenses.some(expense=>expense.id===expenseId)){
-    notify('Ce paiement Bitstack est déjà enregistré.');
+    notify('Ce paiement '+bank+' est déjà enregistré.');
     return;
   }
-  if(formExpanded&&!confirm('Remplacer la saisie en cours par le paiement Bitstack ?'))return;
+  if(formExpanded&&!confirm('Remplacer la saisie en cours par le paiement '+bank+' ?'))return;
   clearForm();
   document.querySelector('.app-nav [aria-controls="expensesView"]').click();
-  bitstackId=expenseId;
+  pendingPaymentId=expenseId;
   selectedCategory=null;
   formExpanded=true;
   render();
@@ -827,16 +830,16 @@ function prefillBitstack(){
   $('merchant').value=merchant;
   $('merchantField').hidden=false;
   $('ledgerCategory').selectedIndex=-1;
-  $('formContext').textContent='Paiement Bitstack à confirmer';
+  $('formContext').textContent='Paiement '+bank+' à confirmer';
   $('formContext').classList.add('bitstack-confirmation');
   $('cancel').textContent='Annuler la saisie';
   $('cancel').hidden=false;
-  showBitstackConfirmation(expenseId);
+  showPaymentConfirmation(expenseId);
 }
 
-function showBitstackConfirmation(expenseId){
+function showPaymentConfirmation(expenseId){
   const reveal=()=>requestAnimationFrame(()=>{
-    if(bitstackId!==expenseId||!formExpanded||$('expensesView').hidden)return;
+    if(pendingPaymentId!==expenseId||!formExpanded||$('expensesView').hidden)return;
     const heading=$('formContext');
     heading.focus({preventScroll:true});
     const formBounds=$('form').getBoundingClientRect();
@@ -852,8 +855,8 @@ function showBitstackConfirmation(expenseId){
   }
   reveal();
 }
-window.addEventListener('hashchange',prefillBitstack);
-prefillBitstack();
+window.addEventListener('hashchange',prefillCardPayment);
+prefillCardPayment();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname))){
   const workers=navigator.serviceWorker;
   let hadController=Boolean(workers.controller);

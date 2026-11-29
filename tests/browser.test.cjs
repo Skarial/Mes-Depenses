@@ -178,7 +178,7 @@ test('UI : hors ligne, redémarrage, paie, dépense, rapport, export et import',
     await salary(page,'2026-11-20');await navigate(page,'Dépenses');await page.locator('#addExpense').click();await page.locator('#ledgerCategory').selectOption('Bouffe');await page.locator('#amount').fill('12,34');await page.locator('#submit').click();await page.reload();assert.equal((await saved(page)).expenses.length,4);await page.locator('#ledgerFilter').click();assert.equal(await page.locator('#periodMode').inputValue(),'cycle');assert.match(await page.locator('#month').textContent(),/^2026-11-20/);await navigate(page,'Analyses');await page.locator('#analyzeCurrent').click();await page.locator('#analyzeMonth').click();assert.match(await page.locator('#analysisText').inputValue(),/12,34/);await page.locator('#closeMonthDialog').click();const exported=await download(page,'#export');await importJson(page,exported);assert.deepEqual((await saved(page)).expenses,exported.expenses);assert.deepEqual(errors,[]);
   }finally{await context?.close();console.log('Profil synthétique de validation conservé : '+profile)}
 });
-test('UI : mise à jour vers v36, migration après une paie confirmée hors ligne',{skip:!process.env.BASELINE_DIR||!!process.env.FILE_MODE,timeout:45000},async()=>{
+test('UI : mise à jour vers v37, migration après une paie confirmée hors ligne',{skip:!process.env.BASELINE_DIR||!!process.env.FILE_MODE,timeout:45000},async()=>{
   const previousCache=process.env.BASELINE_CACHE||'mes-depenses-v32';
   upgrade=false;
   const {context,page,errors}=await open(null,'/upgrade/');
@@ -196,7 +196,7 @@ test('UI : mise à jour vers v36, migration après une paie confirmée hors lign
       await registration.update();
       await activated;
     });
-    await page.waitForFunction(async cache=>await caches.has('mes-depenses-v36')&&!await caches.has(cache),previousCache);
+    await page.waitForFunction(async cache=>await caches.has('mes-depenses-v37')&&!await caches.has(cache),previousCache);
     await context.setOffline(true);
     await page.reload();
     assert.equal(await page.locator('#addExpense').isVisible(),true);
@@ -290,6 +290,44 @@ test('UI : paiement Bitstack prérempli, confirmé une seule fois et disponible 
     assert.equal(imported[0].cents,1490);
     await page.evaluate(fragment=>{location.hash=fragment},link);
     await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('déjà enregistré'));
+    assert.equal((await saved(page)).expenses.length,legacy.expenses.length+1);
+    assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+});
+
+test('UI : Crédit Agricole prérempli, confirmé une seule fois et distinct de Bitstack',async()=>{
+  const {context,page,errors}=await open();
+  try{
+    const payment={id:'12345678-0000-3000-8000-123456789abc',cents:'1234',date:'2026-11-19',merchant:'TEST CA RECETTE'};
+    const send=source=>page.evaluate(fragment=>{location.hash=fragment},'#'+source+'?'+new URLSearchParams(payment));
+    await controlled(page);
+    await context.setOffline(true);
+    await send('credit-agricole');
+    await page.locator('#merchantField').waitFor({state:'visible'});
+    assert.equal(await page.locator('#formContext').textContent(),'Paiement Crédit Agricole à confirmer');
+    assert.equal(await page.locator('#amount').inputValue(),'12,34');
+    assert.equal(await page.locator('#merchant').inputValue(),'TEST CA RECETTE');
+    assert.equal(await page.locator('#date').inputValue(),'2026-11-19');
+    assert.equal(await page.locator('#ledgerCategory').inputValue(),'');
+    assert.equal(await saved(page),null);
+    await page.locator('#cancel').click();
+    assert.equal(await saved(page),null);
+    await send('credit-agricole');
+    await page.locator('#merchantField').waitFor({state:'visible'});
+    await page.locator('#ledgerCategory').selectOption('Bouffe');
+    await page.locator('#submit').click();
+    const registered=(await saved(page)).expenses.find(e=>e.id==='credit-agricole-'+payment.id);
+    assert.equal(registered.cents,1234);
+    assert.equal(registered.date,'2026-11-19');
+    await send('credit-agricole');
+    await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('déjà enregistré'));
+    assert.equal((await saved(page)).expenses.length,legacy.expenses.length+1);
+    await send('bitstack');
+    await page.locator('#merchantField').waitFor({state:'visible'});
+    assert.equal(await page.locator('#formContext').textContent(),'Paiement Bitstack à confirmer');
+    await page.locator('#cancel').click();
+    await page.evaluate(()=>{location.hash='#credit-agricole?'+new URLSearchParams({id:'invalid',cents:'12',date:'2026-11-19',merchant:'TEST'})});
+    await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('invalide'));
     assert.equal((await saved(page)).expenses.length,legacy.expenses.length+1);
     assert.deepEqual(errors,[]);
   }finally{await context.close()}
