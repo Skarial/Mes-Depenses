@@ -38,11 +38,13 @@ header {
 }
 header span { color: var(--ink-green); font-size: .75rem; font-weight: 700; text-align: right; }
 .app-nav {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
+  display: flex; flex-wrap: nowrap; gap: 4px;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
   border-bottom: 1px solid var(--fine-rule);
 }
 .app-nav button {
-  min-height: 44px; padding: 4px 2px; border: 0; background: transparent;
+  flex: 0 0 auto; white-space: nowrap;
+  min-height: 44px; padding: 4px 12px; border: 0; background: transparent;
   color: var(--muted-ink); font: inherit; font-size: clamp(.7rem, 3vw, .875rem); font-weight: 700;
 }
 .app-nav button[aria-pressed="true"] { color: var(--ink-green); box-shadow: inset 0 -3px var(--ink-green); }
@@ -238,7 +240,9 @@ input, textarea, select, [contenteditable="true"] {
 @media (min-width: 570px) {
   .months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
-</style></head><body><main class="wrap"><header><h1>Mes dépenses</h1><span>Hors ligne</span></header>
+</style>
+<link rel="stylesheet" href="./fidelites/styles.css">
+<script type="module" src="./fidelites/app.js"></script></head><body><main class="wrap"><header><h1>Mes dépenses</h1><span>Hors ligne</span></header>
 <div id="updateNotice" class="notice" hidden><button type="button" id="reloadApp" class="link">Recharger pour appliquer la mise à jour</button></div>
 <div id="storageNotice" class="notice warning" role="alert" hidden></div>
 
@@ -247,6 +251,7 @@ input, textarea, select, [contenteditable="true"] {
   <button type="button" aria-controls="budgetView" aria-pressed="false">Budget</button>
   <button type="button" aria-controls="analysisView" aria-pressed="false">Analyses</button>
   <button type="button" aria-controls="portfolioView" aria-pressed="false">Patrimoine</button>
+  <button type="button" aria-controls="fidelitesView" aria-pressed="false">Fidélités</button>
   <button type="button" aria-controls="settingsView" aria-pressed="false">Réglages</button>
 </nav>
 <section id="periodPicker" class="period-bar" aria-label="Période affichée"><select id="periodMode" aria-label="Type de période"><option value="month">Mois calendaire</option><option value="cycle">Cycle de paie</option></select><div class="month"><button id="prev" class="arrow" aria-label="Mois précédent">‹</button><strong id="month"></strong><button id="next" class="arrow" aria-label="Mois suivant">›</button></div></section>
@@ -334,6 +339,86 @@ input, textarea, select, [contenteditable="true"] {
     </form>
   </details>
 </section>
+<section id="fidelitesView" class="ledger-view" aria-label="Fidélités" hidden>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="fidelites-plus-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="fidelites-photo-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 4 5"/></symbol>
+    <symbol id="fidelites-camera-icon" viewBox="0 0 24 24"><path d="M8 6 9.5 4h5L16 6h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="fidelites-close-icon" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="fidelites-expand-icon" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5m-11 5H4v-5"/></symbol>
+    <symbol id="fidelites-chevron-icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  </svg>
+
+
+
+  <div class="fidelites-content">
+    <section aria-labelledby="fidelites-cards-title">
+      <div class="section-heading">
+        <div><h2 id="fidelites-cards-title">Mes cartes</h2><p id="fidelites-card-count" class="muted">Chargement…</p></div>
+        <button id="fidelites-add-card" class="button primary" type="button" disabled><svg aria-hidden="true"><use href="#fidelites-plus-icon"/></svg>Ajouter une carte</button>
+      </div>
+      <button id="fidelites-backup-open" class="button secondary" type="button" disabled>Sauvegarde des cartes</button>
+
+      <p id="fidelites-storage-error" class="message error" role="alert" hidden>Impossible d’ouvrir le stockage local. Vérifie les réglages de ton navigateur, puis recharge la page.</p>
+      <div id="fidelites-empty-state" class="empty-state" hidden>
+
+        <h2>Ajoute ta première carte</h2>
+        <p>Choisis une photo dans ta galerie ou prends ta carte en photo.</p>
+      </div>
+      <ul id="fidelites-card-list" class="card-list" aria-label="Cartes de fidélité" hidden></ul>
+    </section>
+    <p class="local-note">Tes photos restent sur cet appareil.</p>
+
+  </div>
+
+  <dialog id="fidelites-editor" class="panel" aria-labelledby="fidelites-editor-title">
+    <form id="fidelites-card-form">
+      <div class="dialog-heading"><h2 id="fidelites-editor-title">Ajouter une carte</h2><button class="icon-button" type="button" data-close aria-label="Fermer"><svg aria-hidden="true"><use href="#fidelites-close-icon"/></svg></button></div>
+      <label class="field-label" for="fidelites-store-name">Nom de l’enseigne</label>
+      <input id="fidelites-store-name" name="store-name" type="text" maxlength="80" placeholder="Ex. Brico Dépôt" autocomplete="off" required>
+      <p class="field-label">Photo de la carte</p>
+      <div class="photo-choices">
+        <button id="fidelites-choose-photo" class="button secondary" type="button"><svg aria-hidden="true"><use href="#fidelites-photo-icon"/></svg>Galerie</button>
+        <button id="fidelites-take-photo" class="button secondary" type="button"><svg aria-hidden="true"><use href="#fidelites-camera-icon"/></svg>Appareil photo</button>
+      </div>
+      <input id="fidelites-gallery-file" type="file" accept="image/*" hidden>
+      <input id="fidelites-camera-file" type="file" accept="image/*" capture="environment" hidden>
+      <img id="fidelites-photo-preview" class="photo-preview" alt="Aperçu de la carte" hidden>
+      <p id="fidelites-editor-error" class="message error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close>Annuler</button><button id="fidelites-save-card" class="button primary" type="submit">Enregistrer</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="fidelites-viewer" class="viewer" aria-labelledby="fidelites-viewer-title">
+    <div id="fidelites-viewer-content" class="viewer-content">
+    <div class="viewer-heading">
+      <h2 id="fidelites-viewer-title"></h2>
+      <div class="viewer-tools"><button id="fidelites-fullscreen" class="icon-button" type="button" aria-label="Activer le plein écran" hidden><svg aria-hidden="true"><use href="#fidelites-expand-icon"/></svg></button><button class="icon-button" type="button" data-close aria-label="Fermer la carte"><svg aria-hidden="true"><use href="#fidelites-close-icon"/></svg></button></div>
+    </div>
+    <div id="fidelites-viewer-image-wrap" class="viewer-image-wrap">
+      <img id="fidelites-viewer-image" alt="">
+    </div>
+    <div class="viewer-actions"><button id="fidelites-delete-open" class="button danger-text" type="button">Supprimer</button><button id="fidelites-edit-card" class="button secondary" type="button">Modifier</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="fidelites-deletion" class="panel" aria-labelledby="fidelites-delete-title">
+    <div class="dialog-heading"><h2 id="fidelites-delete-title">Supprimer cette carte&nbsp;?</h2><button class="icon-button" type="button" data-close aria-label="Fermer"><svg aria-hidden="true"><use href="#fidelites-close-icon"/></svg></button></div>
+    <p id="fidelites-delete-description" class="muted"></p>
+    <p id="fidelites-delete-error" class="message error" role="alert" hidden></p>
+    <div class="dialog-actions"><button class="button secondary" type="button" data-close autofocus>Annuler</button><button id="fidelites-delete-card" class="button danger" type="button">Supprimer</button></div>
+  </dialog>
+
+  <dialog id="fidelites-backup" class="panel" aria-labelledby="fidelites-backup-title">
+    <div class="dialog-heading"><h2 id="fidelites-backup-title">Sauvegarde</h2><button class="icon-button" type="button" data-close aria-label="Fermer"><svg aria-hidden="true"><use href="#fidelites-close-icon"/></svg></button></div>
+    <div class="backup-action"><button id="fidelites-export-backup" class="button primary" type="button">Exporter les cartes</button><p class="muted">Télécharge un fichier contenant les noms et les photos.</p></div>
+    <div class="backup-action"><button id="fidelites-import-backup" class="button secondary" type="button">Restaurer une sauvegarde</button><p class="muted">Ajoute les cartes manquantes et conserve les cartes déjà présentes.</p></div>
+    <input id="fidelites-backup-file" type="file" accept=".json,application/json" hidden>
+    <p id="fidelites-backup-message" class="message" role="status" hidden></p>
+  </dialog>
+
+  <p id="fidelites-toast" class="toast" role="status" aria-atomic="true" hidden></p>
+</section>
 <section id="settingsView" class="ledger-view" aria-label="Réglages" hidden>
 <section class="ruled-section"><h2>Catégories</h2><button class="link" id="manage" aria-expanded="false" aria-controls="manager">Gérer les catégories</button><div id="manager" class="manager"><p class="catHelp">Renomme ou supprime les catégories ci-dessous. Les dépenses existantes seront conservées.</p><div id="catList"></div><label for="newCat">Nouvelle catégorie</label><div class="mrow"><input id="newCat" maxlength="30" placeholder="Ex. Santé"><button id="addCat" type="button">Ajouter</button></div></div></section>
 <section class="ruled-section"><h2>Sauvegardes</h2><div class="settings-actions"><button class="link" id="export" type="button">Exporter mes données</button><button class="link" id="import" type="button">Importer une sauvegarde</button><button class="link" id="recovery" type="button">Récupérer une copie de sécurité</button><input id="file" type="file" accept=".json,application/json" hidden></div><details class="danger-zone"><summary>Options avancées</summary><p>Cette action efface les données actives. Exporte une sauvegarde avant de continuer ; les copies locales de récupération sont conservées.</p><button class="link danger" id="reset" type="button">Effacer les données actives</button></details></section>
@@ -372,7 +457,7 @@ input, textarea, select, [contenteditable="true"] {
       const activeView = button.getAttribute('aria-controls');
       if (activeView === 'expensesView') periodSlot.append(periodPicker);
       else returnPoint.after(periodPicker);
-      periodPicker.hidden = ['settingsView','portfolioView'].includes(activeView);
+      periodPicker.hidden = ['settingsView','portfolioView','fidelitesView'].includes(activeView);
     });
   }
 }

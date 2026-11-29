@@ -1,5 +1,6 @@
-const CACHE='mes-depenses-v37';
-const ASSETS=['./','./index.html','./budget.js','./manifest.webmanifest','./icon-48.png','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./icon-maskable-512.png'];
+const CACHE='mes-depenses-v38';
+const ASSETS=['./','./index.html','./budget.js','./manifest.webmanifest','./icon-48.png','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./icon-maskable-512.png',
+  './fidelites/styles.css','./fidelites/app.js','./fidelites/photos.js','./fidelites/storage.js'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS.map(path=>new Request(new URL(path,self.location.href),{cache:'reload'})))).then(()=>self.skipWaiting()));
 });

@@ -22,7 +22,7 @@ const v2={
 };
 let browser,server,url,upgrade=false;
 before(async()=>{
-  server=http.createServer(async(req,res)=>{try{const pathname=new URL(req.url,'http://localhost').pathname;const old=pathname.startsWith('/upgrade/')&&!upgrade;const root=old?process.env.BASELINE_DIR:app;if(!root){res.writeHead(404).end();return}let file=pathname.replace(/^\/upgrade\//,'/').slice(1)||'index.html';if(!['index.html','budget.js','sw.js','manifest.webmanifest','icon.svg','icon-48.png','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png'].includes(file)){res.writeHead(404).end();return}const bytes=await fs.readFile(path.join(root,file));res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.svg')?'image/svg+xml':file.endsWith('.png')?'image/png':file.endsWith('.webmanifest')?'application/manifest+json':'application/json','Cache-Control':'no-store'});res.end(bytes);}catch{res.writeHead(404).end()}});
+  server=http.createServer(async(req,res)=>{try{const pathname=new URL(req.url,'http://localhost').pathname;const old=pathname.startsWith('/upgrade/')&&!upgrade;const root=old?process.env.BASELINE_DIR:app;if(!root){res.writeHead(404).end();return}let file=pathname.replace(/^\/upgrade\//,'/').slice(1)||'index.html';if(!['index.html','budget.js','sw.js','manifest.webmanifest','icon.svg','icon-48.png','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png','fidelites/styles.css','fidelites/app.js','fidelites/photos.js','fidelites/storage.js'].includes(file)){res.writeHead(404).end();return}const bytes=await fs.readFile(path.join(root,file));res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.svg')?'image/svg+xml':file.endsWith('.png')?'image/png':file.endsWith('.webmanifest')?'application/manifest+json':'application/json','Cache-Control':'no-store'});res.end(bytes);}catch{res.writeHead(404).end()}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));url='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch(launchOptions);
 });
@@ -178,7 +178,7 @@ test('UI : hors ligne, redémarrage, paie, dépense, rapport, export et import',
     await salary(page,'2026-11-20');await navigate(page,'Dépenses');await page.locator('#addExpense').click();await page.locator('#ledgerCategory').selectOption('Bouffe');await page.locator('#amount').fill('12,34');await page.locator('#submit').click();await page.reload();assert.equal((await saved(page)).expenses.length,4);await page.locator('#ledgerFilter').click();assert.equal(await page.locator('#periodMode').inputValue(),'cycle');assert.match(await page.locator('#month').textContent(),/^2026-11-20/);await navigate(page,'Analyses');await page.locator('#analyzeCurrent').click();await page.locator('#analyzeMonth').click();assert.match(await page.locator('#analysisText').inputValue(),/12,34/);await page.locator('#closeMonthDialog').click();const exported=await download(page,'#export');await importJson(page,exported);assert.deepEqual((await saved(page)).expenses,exported.expenses);assert.deepEqual(errors,[]);
   }finally{await context?.close();console.log('Profil synthétique de validation conservé : '+profile)}
 });
-test('UI : mise à jour vers v37, migration après une paie confirmée hors ligne',{skip:!process.env.BASELINE_DIR||!!process.env.FILE_MODE,timeout:45000},async()=>{
+test('UI : mise à jour vers v38, migration après une paie confirmée hors ligne',{skip:!process.env.BASELINE_DIR||!!process.env.FILE_MODE,timeout:45000},async()=>{
   const previousCache=process.env.BASELINE_CACHE||'mes-depenses-v32';
   upgrade=false;
   const {context,page,errors}=await open(null,'/upgrade/');
@@ -196,7 +196,7 @@ test('UI : mise à jour vers v37, migration après une paie confirmée hors lign
       await registration.update();
       await activated;
     });
-    await page.waitForFunction(async cache=>await caches.has('mes-depenses-v37')&&!await caches.has(cache),previousCache);
+    await page.waitForFunction(async cache=>await caches.has('mes-depenses-v38')&&!await caches.has(cache),previousCache);
     await context.setOffline(true);
     await page.reload();
     assert.equal(await page.locator('#addExpense').isVisible(),true);
@@ -381,6 +381,83 @@ test('UI : le lien Bitstack ramène au formulaire depuis le bas de la page',asyn
         await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'bitstack-centrage-mobile.png')});
       }
     }
+    assert.equal(await saved(page),null);
+    assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+});
+
+test('UI : six onglets sur une seule ligne défilante, sans débordement de page',async()=>{
+  const {context,page,errors}=await open();
+  try{
+    for(const width of [320,390,768]){
+      await page.setViewportSize({width,height:844});
+      const layout=await page.locator('.app-nav').evaluate(nav=>{
+        const buttons=[...nav.querySelectorAll('button')];
+        return {tops:buttons.map(b=>b.getBoundingClientRect().top),count:buttons.length,
+          scrollable:nav.scrollWidth>nav.clientWidth,pageFits:document.documentElement.scrollWidth<=innerWidth};
+      });
+      assert.equal(layout.count,6);
+      assert.ok(layout.tops.every(top=>Math.abs(top-layout.tops[0])<=1));
+      assert.equal(layout.pageFits,true);
+      if(width<=390)assert.equal(layout.scrollable,true);
+      await navigate(page,'Fidélités');
+      assert.equal(await page.locator('#fidelitesView').isVisible(),true);
+      await navigate(page,'Dépenses');
+      assert.equal(await page.locator('#expensesView').isVisible(),true);
+    }
+    assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+});
+
+test('UI : ajout d’une photo via le champ caméra et conservation hors ligne',async()=>{
+  const {context,page,errors}=await open();
+  try{
+    await controlled(page);
+    await navigate(page,'Fidélités');
+    await page.locator('#fidelites-add-card').click();
+    await page.locator('#fidelites-store-name').fill('Photo de test');
+    await page.locator('#fidelites-camera-file').setInputFiles({name:'photo.png',mimeType:'image/png',buffer:await fs.readFile(path.join(app,'icon-48.png'))});
+    await page.locator('#fidelites-photo-preview').waitFor({state:'visible'});
+    await page.locator('#fidelites-save-card').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#fidelites-card-list button').length===1);
+    await context.setOffline(true);
+    await page.reload();
+    await navigate(page,'Fidélités');
+    await page.getByRole('button',{name:'Photo de test',exact:true}).click();
+    await page.locator('#fidelites-viewer[open]').waitFor();
+    await page.waitForFunction(()=>document.getElementById('fidelites-viewer-image').naturalWidth>0);
+    assert.equal(await saved(page),null);
+    assert.deepEqual(errors,[]);
+  }finally{await context.close()}
+});
+
+test('UI : restauration des cartes sans doublon et affichage hors ligne',
+  {skip:!!process.env.FILE_MODE},async()=>{
+  const {context,page,errors}=await open();
+  try{
+    await controlled(page);
+    await context.setOffline(true);
+    await page.reload();
+    await navigate(page,'Fidélités');
+    assert.equal(await page.locator('#periodPicker').isVisible(),false);
+    await page.locator('#fidelites-backup-open').click();
+    const photo=await fs.readFile(path.join(app,'icon-48.png'));
+    const backup={name:'cartes.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+      format:'mes-fidelites',version:1,cards:[{
+        id:'12345678-0000-4000-8000-123456789abc',name:'Carte test',
+        photo:'data:image/png;base64,'+photo.toString('base64')
+      }]
+    }))};
+    for(const count of [1,0]){
+      await page.locator('#fidelites-backup-file').setInputFiles(backup);
+      await page.waitForFunction(expected=>document.getElementById('fidelites-backup-message')
+        .textContent.startsWith(expected+' carte'),count);
+    }
+    await page.locator('#fidelites-backup button[data-close]').click();
+    assert.equal(await page.locator('#fidelites-card-list button').count(),1);
+    await page.getByRole('button',{name:'Carte test',exact:true}).click();
+    await page.locator('#fidelites-viewer[open]').waitFor();
+    assert.equal(await page.locator('#fidelites-viewer-title').textContent(),'Carte test');
     assert.equal(await saved(page),null);
     assert.deepEqual(errors,[]);
   }finally{await context.close()}
